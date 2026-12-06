@@ -4975,21 +4975,116 @@ body.light-mode #virtual-order-trigger.pulse-cta,
           });
         }
 
+        function cacheAvailableVoices() {
+          try {
+            if (!('speechSynthesis' in window)) return [];
+            const list = window.speechSynthesis.getVoices() || [];
+            if (list.length > 0) {
+              window._cachedSpeechVoices = list;
+            }
+            return list;
+          } catch (e) {
+            return [];
+          }
+        }
+
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          cacheAvailableVoices();
+          try {
+            if (typeof window.speechSynthesis.addEventListener === 'function') {
+              window.speechSynthesis.addEventListener('voiceschanged', cacheAvailableVoices);
+            } else {
+              window.speechSynthesis.onvoiceschanged = cacheAvailableVoices;
+            }
+          } catch (e) {}
+        }
+
+        function pickBestSpeechVoices() {
+          const rawVoices = (window.speechSynthesis && window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : []) || [];
+          const voices = rawVoices.length > 0 ? rawVoices : (window._cachedSpeechVoices || []);
+          const normLang = (v) => String((v && v.lang) || '').toLowerCase().replace('_', '-');
+
+          function scoreSpanish(v) {
+            const l = normLang(v);
+            const n = String((v && v.name) || '').toLowerCase();
+            let s = 0;
+            if (l === 'es-es' || l.startsWith('es-es')) s += 1000;
+            else if (l === 'es' || l.startsWith('es-')) s += 200;
+            else return -1;
+
+            if (v.localService) s += 100;
+            if (n.includes('helena') || n.includes('elena') || n.includes('álvaro') || n.includes('alvaro') || n.includes('elvira') || n.includes('jorge') || n.includes('pablo') || n.includes('lucia') || n.includes('lucía') || n.includes('conchita') || n.includes('sergio') || n.includes('monica') || n.includes('mónica') || n.includes('marisol') || n.includes('google español') || n.includes('spain') || n.includes('españa')) {
+              s += 50;
+            }
+            if (n.includes('natural') || n.includes('neural') || n.includes('google')) s += 20;
+            if (v.default) s += 10;
+            return s;
+          }
+
+          function scoreEnglish(v) {
+            const l = normLang(v);
+            const n = String((v && v.name) || '').toLowerCase();
+            let s = 0;
+            if (l === 'en-us' || l.startsWith('en-us')) s += 1000;
+            else if (l === 'en-gb' || l.startsWith('en-gb')) s += 800;
+            else if (l === 'en' || l.startsWith('en-')) s += 200;
+            else return -1;
+
+            if (v.localService) s += 100;
+            if (n.includes('google us english') || n.includes('google uk english') || n.includes('samantha') || n.includes('zira') || n.includes('victoria') || n.includes('karen') || n.includes('serena') || n.includes('daniel') || n.includes('alex') || n.includes('aria') || n.includes('jenny') || n.includes('female')) {
+              s += 50;
+            }
+            if (n.includes('natural') || n.includes('neural') || n.includes('google')) s += 20;
+            if (v.default) s += 10;
+            return s;
+          }
+
+          let esVoice = null;
+          let bestEsScore = -1;
+          let enVoice = null;
+          let bestEnScore = -1;
+
+          for (let i = 0; i < voices.length; i++) {
+            const v = voices[i];
+            const esS = scoreSpanish(v);
+            if (esS > bestEsScore) {
+              bestEsScore = esS;
+              esVoice = v;
+            }
+            const enS = scoreEnglish(v);
+            if (enS > bestEnScore) {
+              bestEnScore = enS;
+              enVoice = v;
+            }
+          }
+
+          return { esVoice, enVoice };
+        }
+
         function speakDishStandalone(dishId) {
           if (!('speechSynthesis' in window)) {
             alert('Tu navegador no soporta lectura por voz.');
             return;
           }
 
-          if (window.speechSynthesis.speaking && window._currentlySpeakingDishId === dishId) {
+          const wasBusy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+
+          if (wasBusy && window._currentlySpeakingDishId === dishId) {
+            window._speechRequestToken = (window._speechRequestToken || 0) + 1;
             window._currentlySpeakingDishId = null;
+            window._activeSpeechUtterances = [];
             window.speechSynthesis.cancel();
             updateVoiceButtonsUI();
             return;
           }
 
+          const requestToken = (window._speechRequestToken || 0) + 1;
+          window._speechRequestToken = requestToken;
           window._currentlySpeakingDishId = dishId;
-          window.speechSynthesis.cancel();
+          window._activeSpeechUtterances = [];
+          if (wasBusy) {
+            window.speechSynthesis.cancel();
+          }
           updateVoiceButtonsUI();
 
           const dish = DATA.dishes.find(d => d.id === dishId);
@@ -5070,73 +5165,84 @@ body.light-mode #virtual-order-trigger.pulse-cta,
           if (allergenNamesEn.length > 0) textEn += '. Allergens: ' + allergenNamesEn.join(', ');
           else textEn += '. No declared allergens';
 
-          const voices = window.speechSynthesis.getVoices();
-          
-          // Filtrado estricto para asegurar voces de España (es-ES)
-          const esEsVoices = voices.filter(v => v.lang && (v.lang.toLowerCase() === 'es-es' || v.lang.toLowerCase().replace('_', '-').startsWith('es-es')));
-          const fallbackEsVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('es'));
-
-          // Priorizamos voces típicas de España (como Helena, Elena, Álvaro, Elvira, Jorge, Pablo)
-          const esVoice = esEsVoices.find(v => {
-            const n = v.name.toLowerCase();
-            return n.includes('helena') || 
-                   n.includes('elena') || 
-                   n.includes('álvaro') || 
-                   n.includes('alvaro') || 
-                   n.includes('elvira') || 
-                   n.includes('jorge') || 
-                   n.includes('pablo') ||
-                   n.includes('spain') ||
-                   n.includes('españa');
-          }) || esEsVoices[0] || fallbackEsVoices.find(v => {
-            const n = v.name.toLowerCase();
-            return n.includes('helena') || n.includes('elena') || n.includes('álvaro') || n.includes('alvaro') || n.includes('elvira') || n.includes('jorge') || n.includes('pablo');
-          }) || fallbackEsVoices[0];
-
-          const enVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
-          const enVoice = enVoices.find(v => v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('zira') || v.name.toLowerCase().includes('samantha') || v.name.toLowerCase().includes('victoria') || v.name.toLowerCase().includes('alex')) || enVoices[0];
+          const { esVoice, enVoice } = pickBestSpeechVoices();
 
           const uEs = new SpeechSynthesisUtterance(textEs);
-          uEs.lang = 'es-ES';
+          uEs.lang = (esVoice && esVoice.lang) ? String(esVoice.lang).replace('_', '-') : 'es-ES';
           if (esVoice) uEs.voice = esVoice;
           uEs.rate = 0.95;
 
           const uEn = new SpeechSynthesisUtterance(textEn);
-          uEn.lang = 'en-US';
+          uEn.lang = (enVoice && enVoice.lang) ? String(enVoice.lang).replace('_', '-') : 'en-US';
           if (enVoice) uEn.voice = enVoice;
           uEn.rate = 0.95;
 
+          window._activeSpeechUtterances = [uEs, uEn];
+
           uEs.onend = function() {
+            if (window._speechRequestToken !== requestToken) return;
             if (window._currentlySpeakingDishId === dishId && textEn) {
+              const latest = pickBestSpeechVoices();
+              if (latest.enVoice) {
+                uEn.voice = latest.enVoice;
+                uEn.lang = String(latest.enVoice.lang || 'en-US').replace('_', '-');
+              }
+              if (window.speechSynthesis.paused) {
+                window.speechSynthesis.resume();
+              }
               window.speechSynthesis.speak(uEn);
             } else {
               window._currentlySpeakingDishId = null;
+              window._activeSpeechUtterances = [];
               updateVoiceButtonsUI();
             }
           };
 
           uEn.onend = function() {
+            if (window._speechRequestToken !== requestToken) return;
             if (window._currentlySpeakingDishId === dishId) {
               window._currentlySpeakingDishId = null;
+              window._activeSpeechUtterances = [];
               updateVoiceButtonsUI();
             }
           };
 
           uEs.onerror = function() {
+            if (window._speechRequestToken !== requestToken) return;
             if (window._currentlySpeakingDishId === dishId) {
               window._currentlySpeakingDishId = null;
+              window._activeSpeechUtterances = [];
               updateVoiceButtonsUI();
             }
           };
 
           uEn.onerror = function() {
+            if (window._speechRequestToken !== requestToken) return;
             if (window._currentlySpeakingDishId === dishId) {
               window._currentlySpeakingDishId = null;
+              window._activeSpeechUtterances = [];
               updateVoiceButtonsUI();
             }
           };
 
-          window.speechSynthesis.speak(uEs);
+          const startSpeaking = function() {
+            if (window._speechRequestToken !== requestToken) return;
+            const latest = pickBestSpeechVoices();
+            if (latest.esVoice) {
+              uEs.voice = latest.esVoice;
+              uEs.lang = String(latest.esVoice.lang || 'es-ES').replace('_', '-');
+            }
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+            window.speechSynthesis.speak(uEs);
+          };
+
+          if (wasBusy) {
+            setTimeout(startSpeaking, 60);
+          } else {
+            startSpeaking();
+          }
         }
 
         /* --- OPENING HOURS / SCHEDULE STATUS UTILITY --- */

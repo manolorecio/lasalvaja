@@ -639,12 +639,8 @@ body.light-mode #virtual-order-trigger.pulse-cta,
       stroke: var(--client-allergen, #d4af37);
       stroke-width: 2;
       transform-origin: center;
-      animation: slowHollowPulse 4s cubic-bezier(.1,.8,.2,1) 3;
-      animation-delay: var(--pulse-delay, 1.2s);
-    }
-    .allergen-badge-wrapper:hover .allergen-pulse-svg circle,
-    .allergen-badge-wrapper:focus-within .allergen-pulse-svg circle {
       animation: slowHollowPulse 4s infinite cubic-bezier(.1,.8,.2,1);
+      animation-delay: var(--pulse-delay, 1.2s);
     }
     .allergen-interactive-badge.expanded ~ .allergen-pulse-svg {
       display: none;
@@ -763,18 +759,7 @@ body.light-mode #virtual-order-trigger.pulse-cta,
       stroke: var(--gold);
       stroke-width: 2.5;
       transform-origin: center;
-      animation: slowHollowPulse 4s cubic-bezier(.1,.8,.2,1) 3;
-    }
-    .speech-btn-standalone:hover .speech-idle-pulse circle,
-    .speech-btn-standalone:focus-visible .speech-idle-pulse circle {
       animation: slowHollowPulse 4s infinite cubic-bezier(.1,.8,.2,1);
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .allergen-pulse-svg circle,
-      .speech-idle-pulse circle,
-      .pulse-cta {
-        animation: none !important;
-      }
     }
 
     .speech-wave-active {
@@ -800,6 +785,21 @@ body.light-mode #virtual-order-trigger.pulse-cta,
       20% { opacity: 0.85; }
       60% { opacity: 0.25; }
       75%, 100% { transform: scale(1.1); opacity: 0; }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.25s ease-out both;
+    }
+    @keyframes zoomIn95 {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .animate-in.zoom-in-95 {
+      animation: zoomIn95 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
     footer,
@@ -2568,10 +2568,6 @@ body.light-mode #virtual-order-trigger.pulse-cta,
       background-color: var(--client-allergen-legend-bg, color-mix(in srgb, var(--dark), var(--gold) 2.5%)) !important;
       border: 1px solid var(--client-allergen-legend-border, color-mix(in srgb, var(--gold), transparent 75%)) !important;
       box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.08) !important;
-    }
-    #menu-container section:nth-child(n+2) {
-      content-visibility: auto;
-      contain-intrinsic-size: auto 600px;
     }
 
     body.light-mode .menu-section-container,
@@ -8264,7 +8260,7 @@ body.light-mode #virtual-order-trigger.pulse-cta,
                                                     <button type="button" onclick="speakDishStandalone('${dish.id}')" class="speech-btn-standalone transition-all flex-shrink-0 cursor-pointer active:scale-95 relative" data-dish-id="${dish.id}" title="Escuchar por voz / Listen to dish" aria-label="Escuchar plato / Listen to dish" style="color: var(--client-accent, #d4af37); background-color: color-mix(in srgb, var(--client-accent, #d4af37), transparent 90%); border-color: color-mix(in srgb, var(--client-accent, #d4af37), transparent 70%);">
                                                         <span class="speech-idle-pulse" aria-hidden="true">
                                                             <svg viewBox="0 0 100 100" style="width: 100%; height: 100%; pointer-events: none; overflow: hidden; border-radius: 9999px;">
-                                                                <circle cx="50" cy="50" r="36" style="stroke: var(--client-accent, #d4af37);" />
+                                                                <circle cx="50" cy="50" r="36" style="fill: none; stroke: var(--client-accent, #d4af37); stroke-width: 2.5; transform-origin: center; animation: slowHollowPulse 4s infinite cubic-bezier(.1,.8,.2,1);" />
                                                             </svg>
                                                         </span>
                                                         <span class="speech-icon-idle" style="display: inline-flex; align-items: center; justify-content: center; position: relative; z-index: 10;">

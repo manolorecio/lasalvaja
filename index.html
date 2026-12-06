@@ -188,8 +188,12 @@
       height: 100%;
       width: 100%;
       overflow-y: auto;
-      scroll-behavior: smooth !important;
+      scroll-behavior: auto;
+      overflow-anchor: none;
       -webkit-overflow-scrolling: touch;
+    }
+    #menu-container {
+      overflow-anchor: none;
     }
     :root { 
       --noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.90' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
@@ -1001,7 +1005,7 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         color: var(--client-cat-btn-active-text-en, var(--client-cat-btn-text-en, var(--client-cat-btn-text))) !important;
     }
 
-    @media (min-width: 768px) {
+    @media (min-width: 768px) and (min-height: 580px) {
       .nav-index {
           flex-wrap: wrap; 
           justify-content: center; 
@@ -1032,6 +1036,36 @@ body.light-mode #virtual-order-trigger.pulse-cta,
           font-size: 0.6rem; 
           line-height: 1.2;
           margin-top: 3px;
+      }
+    }
+
+    @media screen and (orientation: landscape) and (max-height: 579px),
+           screen and (pointer: coarse) and (orientation: landscape) and (max-width: 1024px) {
+      .sticky-header {
+        padding-top: 4px !important;
+      }
+      #main-header > div:first-child {
+        min-height: 48px !important;
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+      }
+      #main-header .header-logo {
+        max-height: 44px !important;
+        margin: 2px auto !important;
+      }
+      #category-nav.nav-index {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior-x: contain !important;
+        justify-content: flex-start !important;
+        gap: 8px !important;
+        padding: 8px 14px !important;
+      }
+      #category-nav .nav-item {
+        flex: 0 0 auto !important;
+        min-width: 105px !important;
+        padding: 6px 12px !important;
       }
     }
     
@@ -3723,7 +3757,7 @@ body.light-mode #virtual-order-trigger.pulse-cta,
          decoding='sync'
          class='header-logo cursor-pointer' 
          style="filter: none; max-width: min(94vw, 113px); height: auto;"
-         onclick="window.scrollTo({top: 0, behavior:'smooth'})">
+         onclick="if(typeof smoothScrollTo==='function'){smoothScrollTo(0,650);}else{var c=document.getElementById('main-app-container');if(c)c.scrollTo({top:0,behavior:'smooth'});}">
       </div>
 
       <!-- Shift Mode Switch Toggle -->
@@ -4519,51 +4553,106 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         }
         
         let isProgrammaticScrolling = false;
+        let activeScrollRafId = null;
+        let activeScrollTimerId = null;
+        let lastRenderSignature = '';
 
-        function smoothScrollTo(targetY, duration = 650) {
+        function computeTargetScrollY(container, el, isFirst) {
+          if (isFirst || !el) return 0;
+          const header = document.getElementById('main-header');
+          const headerHeight = header ? header.offsetHeight : 0;
+          const elRect = el.getBoundingClientRect();
+          const containerRect = container.getBoundingClientRect();
+          const rawY = container.scrollTop + elRect.top - containerRect.top - headerHeight - 12;
+          const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+          return Math.max(0, Math.min(rawY, maxScroll));
+        }
+
+        function cancelActiveSmoothScroll() {
+          if (activeScrollRafId !== null) {
+            cancelAnimationFrame(activeScrollRafId);
+            activeScrollRafId = null;
+          }
+          if (activeScrollTimerId !== null) {
+            clearTimeout(activeScrollTimerId);
+            activeScrollTimerId = null;
+          }
+          isProgrammaticScrolling = false;
+        }
+
+        function smoothScrollTo(targetY, duration = 650, targetElId = null) {
+          cancelActiveSmoothScroll();
           isProgrammaticScrolling = true;
           const container = document.getElementById('main-app-container') || document.documentElement || document.body;
+          const header = document.getElementById('main-header');
+          if (header) header.classList.remove('header-hidden');
+          const maxInitialScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+          const clampedInitial = Math.max(0, Math.min(targetY, maxInitialScroll));
           const startY = container.scrollTop || 0;
-          const difference = targetY - startY;
           const startTime = performance.now();
-          
+
           function step(timestamp) {
             const progress = Math.min((timestamp - startTime) / duration, 1);
-            // Cubic easeInOut easing curve for luxurious feel
-            const ease = progress < 0.5 
-              ? 4 * progress * progress * progress 
+            const ease = progress < 0.5
+              ? 4 * progress * progress * progress
               : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-              
-            container.scrollTop = startY + difference * ease;
-            
+
+            let resolvedTarget = clampedInitial;
+            if (targetElId) {
+              const targetEl = document.getElementById(targetElId);
+              if (targetEl) {
+                resolvedTarget = computeTargetScrollY(container, targetEl, false);
+              }
+            }
+
             if (progress < 1) {
-              requestAnimationFrame(step);
+              container.scrollTop = startY + (resolvedTarget - startY) * ease;
+              activeScrollRafId = requestAnimationFrame(step);
             } else {
-              container.scrollTop = targetY;
-              setTimeout(() => {
+              activeScrollRafId = null;
+              container.scrollTop = resolvedTarget;
+              if (typeof lastScroll !== 'undefined') {
+                lastScroll = container.scrollTop;
+              }
+              activeScrollTimerId = setTimeout(() => {
+                activeScrollTimerId = null;
+                if (typeof lastScroll !== 'undefined') {
+                  lastScroll = container.scrollTop;
+                }
                 isProgrammaticScrolling = false;
-              }, 150);
+              }, 120);
             }
           }
-          requestAnimationFrame(step);
+          activeScrollRafId = requestAnimationFrame(step);
         }
 
         function scrollToCategory(safeId, isFirst) {
           const container = document.getElementById('main-app-container') || document.documentElement || document.body;
           const header = document.getElementById('main-header');
-          const headerHeight = header ? header.offsetHeight : 0;
-          let targetY = 0;
-          
-          if (!isFirst) {
-            const el = document.getElementById(safeId);
-            if (el) {
-              const elRect = el.getBoundingClientRect();
-              const containerRect = container.getBoundingClientRect();
-              targetY = container.scrollTop + elRect.top - containerRect.top - headerHeight - 15;
+          if (header) header.classList.remove('header-hidden');
+
+          const activeBtnId = 'btn-' + safeId;
+          const navContainer = document.getElementById('category-nav');
+          document.querySelectorAll('.nav-item').forEach(btn => {
+            if (btn.id === activeBtnId) {
+              btn.classList.add('active');
+              if (navContainer) {
+                const btnLeft = btn.offsetLeft;
+                const btnWidth = btn.offsetWidth;
+                const containerWidth = navContainer.offsetWidth;
+                navContainer.scrollTo({
+                  left: Math.max(0, btnLeft - (containerWidth / 2) + (btnWidth / 2)),
+                  behavior: 'smooth'
+                });
+              }
+            } else {
+              btn.classList.remove('active');
             }
-          }
-          
-          smoothScrollTo(targetY, 650);
+          });
+
+          const el = isFirst ? null : document.getElementById(safeId);
+          const targetY = computeTargetScrollY(container, el, isFirst);
+          smoothScrollTo(targetY, 650, isFirst ? null : safeId);
         }
 
         const DATA = window.INITIAL_DATA;
@@ -7944,6 +8033,16 @@ body.light-mode #virtual-order-trigger.pulse-cta,
                 displayCategories = (DATA.categories || []).filter(Boolean);
             }
 
+            const prevNavScrollLeft = nav ? nav.scrollLeft : 0;
+            const prevActiveBtn = nav ? nav.querySelector('.nav-item.active') : null;
+            const prevActiveBtnId = prevActiveBtn ? prevActiveBtn.id : '';
+
+            lastRenderSignature = JSON.stringify({
+                full: effectiveFullMenuMode,
+                filters: activeFilters,
+                cats: displayCategories.map(c => typeof c === 'string' ? c : (c.name || c.id || ''))
+            });
+
             const filteredDishes = (DATA.dishes || []).filter(d => {
                 try {
                     if (d.allergens && Array.isArray(d.allergens) && d.allergens.some(id => activeFilters.includes(id))) {
@@ -8573,6 +8672,15 @@ body.light-mode #virtual-order-trigger.pulse-cta,
               }).join('');
             }
 
+            if (nav && prevActiveBtnId) {
+              const restoredBtn = document.getElementById(prevActiveBtnId);
+              if (restoredBtn) {
+                nav.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+                restoredBtn.classList.add('active');
+              }
+              nav.scrollLeft = prevNavScrollLeft;
+            }
+
             if (typeof updateOrderUIBadges === 'function') {
               updateOrderUIBadges();
             }
@@ -8587,12 +8695,14 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         function handleScroll() {
           const currentScroll = mainContainer ? mainContainer.scrollTop : 0;
           if (currentScroll > 400) topBtn.classList.add('visible'); else topBtn.classList.remove('visible');
-          if (!isProgrammaticScrolling) {
-            if (currentScroll > 150) {
-              if (currentScroll > lastScroll) header.classList.add('header-hidden');
-              else header.classList.remove('header-hidden');
-            } else header.classList.remove('header-hidden');
+          if (isProgrammaticScrolling) {
+            lastScroll = currentScroll;
+            return;
           }
+          if (currentScroll > 150) {
+            if (currentScroll > lastScroll) header.classList.add('header-hidden');
+            else header.classList.remove('header-hidden');
+          } else header.classList.remove('header-hidden');
           lastScroll = currentScroll;
 
           // ScrollSpy logic to highlight active section category button
@@ -8609,13 +8719,11 @@ body.light-mode #virtual-order-trigger.pulse-cta,
           const headerHeight = header.offsetHeight;
           for (const sec of sections) {
             const rect = sec.getBoundingClientRect();
-            // Si la sección está llegando a la parte superior
             if (rect.top <= headerHeight + 120) {
               activeCatId = 'btn-' + sec.id;
             }
           }
 
-          // Si estamos bien arriba, poner el primero por defecto
           if (currentScroll < 120 && sections.length > 0) {
             activeCatId = 'btn-' + sections[0].id;
           }
@@ -8625,14 +8733,13 @@ body.light-mode #virtual-order-trigger.pulse-cta,
               if (btn.id === activeCatId) {
                 if (!btn.classList.contains('active')) {
                   btn.classList.add('active');
-                  // Centrar el botón de manera responsiva en el menú horizontal
                   const navContainer = document.getElementById('category-nav');
                   if (navContainer) {
                     const btnLeft = btn.offsetLeft;
                     const btnWidth = btn.offsetWidth;
                     const containerWidth = navContainer.offsetWidth;
                     navContainer.scrollTo({
-                      left: btnLeft - (containerWidth / 2) + (btnWidth / 2),
+                      left: Math.max(0, btnLeft - (containerWidth / 2) + (btnWidth / 2)),
                       behavior: 'smooth'
                     });
                   }
@@ -8645,6 +8752,8 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         }
 
         if (mainContainer) {
+          mainContainer.addEventListener('wheel', cancelActiveSmoothScroll, { passive: true });
+          mainContainer.addEventListener('touchstart', cancelActiveSmoothScroll, { passive: true });
           mainContainer.addEventListener('scroll', () => {
             if (!ticking) {
               window.requestAnimationFrame(() => {
@@ -8655,6 +8764,19 @@ body.light-mode #virtual-order-trigger.pulse-cta,
             }
           }, { passive: true });
         }
+
+        window.addEventListener('orientationchange', () => {
+          setTimeout(() => {
+            const navContainer = document.getElementById('category-nav');
+            const activeBtn = navContainer ? navContainer.querySelector('.nav-item.active') : null;
+            if (navContainer && activeBtn) {
+              navContainer.scrollTo({
+                left: Math.max(0, activeBtn.offsetLeft - (navContainer.offsetWidth / 2) + (activeBtn.offsetWidth / 2)),
+                behavior: 'auto'
+              });
+            }
+          }, 150);
+        });
         
         function updateScheduleBannerState() {
           const banner = document.getElementById('schedule-status-banner-html');
@@ -9095,7 +9217,9 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         }
 
         topBtn.onclick = () => {
-          if (mainContainer) {
+          if (typeof smoothScrollTo === 'function') {
+            smoothScrollTo(0, 650);
+          } else if (mainContainer) {
             mainContainer.scrollTo({ top: 0, behavior: 'smooth' });
           }
         };
@@ -9329,10 +9453,35 @@ body.light-mode #virtual-order-trigger.pulse-cta,
         // Real-time tick for all category schedules (Happy-Hour style countdown)
         setInterval(updateAllSchedules, 1000);
 
-        // Auto-refresh menu periodically to transition shifts smoothly
+        // Auto-refresh menu periodically to transition shifts smoothly without unnecessary DOM rebuilds
         setInterval(function() {
           if (!showFullMenuMode) {
-            render();
+            const isEstOpen = (!DATA.scheduleConfig || !DATA.scheduleConfig.enabled) ? true : checkScheduleStatusStandalone(DATA.scheduleConfig).isOpen;
+            const effectiveFull = (!isEstOpen) ? true : showFullMenuMode;
+            const currentCats = (DATA.categories || []).filter(cat => {
+              try {
+                if (!cat) return false;
+                if (effectiveFull) return true;
+                const state = getCategoryScheduleState(cat, new Date());
+                const catName = typeof cat === 'string' ? cat : (cat.name || cat.id || '');
+                const menuDiaCfg = DATA.categoryMenuDiaConfigs && (DATA.categoryMenuDiaConfigs[catName] || (typeof catName === 'string' && catName.includes(' / ') ? DATA.categoryMenuDiaConfigs[catName.split(' / ')[0]] : null));
+                const isMenuDia = !!(menuDiaCfg && menuDiaCfg.isMenuDia);
+                if (isMenuDia && !state.isDayAllowed) return false;
+                if (!state.hasSchedule) return true;
+                return state.status === 'open-normal' || state.status === 'closing-soon' || state.status === 'opening-soon';
+              } catch (err) {
+                return true;
+              }
+            });
+            const fallbackCats = (!currentCats || currentCats.length === 0) ? (DATA.categories || []).filter(Boolean) : currentCats;
+            const nextSignature = JSON.stringify({
+              full: effectiveFull,
+              filters: activeFilters,
+              cats: fallbackCats.map(c => typeof c === 'string' ? c : (c.name || c.id || ''))
+            });
+            if (nextSignature !== lastRenderSignature) {
+              render();
+            }
             updateAllSchedules();
           }
           updateScheduleBannerState();
